@@ -1,0 +1,119 @@
+
+instrument {
+    name = "QMS TREND MOVING AVERAGE 5S",
+    short_name = "QMS TREND 5S",
+    icon = "indicators:MA",
+    overlay = true
+}
+
+input_group {
+    "PARAMETROS",
+
+    periodo_rapido = input {
+        default = 9,
+        type = input.integer,
+        min = 2,
+        max = 50
+    },
+
+    periodo_lento = input {
+        default = 21,
+        type = input.integer,
+        min = 5,
+        max = 100
+    },
+
+    inclinacao_periodo = input {
+        default = 3,
+        type = input.integer,
+        min = 1,
+        max = 10
+    },
+
+    sensibilidade = input {
+        default = 0.03,
+        type = input.double,
+        min = 0.001,
+        max = 1
+    }
+}
+
+input_group {
+    "CORES",
+
+    cor_alta = input {
+        default = "#2196FF",
+        type = input.color
+    },
+
+    cor_baixa = input {
+        default = "#A020F0",
+        type = input.color
+    },
+
+    cor_lateral = input {
+        default = "#808080",
+        type = input.color
+    }
+}
+
+-- =========================================
+-- MEDIAS MOVEIS
+-- =========================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+-- =========================================
+-- INCLINACAO
+-- =========================================
+
+inclinacao = ema_lenta - ema_lenta[inclinacao_periodo]
+
+limite = abs(ema_lenta) * sensibilidade / 100
+
+-- =========================================
+-- IDENTIFICACAO DA DIRECAO
+-- =========================================
+
+tendencia_alta =
+    ema_rapida > ema_lenta and
+    inclinacao > limite
+
+tendencia_baixa =
+    ema_rapida < ema_lenta and
+    inclinacao < -limite
+
+lateralizacao =
+    not tendencia_alta and
+    not tendencia_baixa
+
+-- =========================================
+-- COLORACAO DA MEDIA
+-- =========================================
+
+cor_tendencia = cor_lateral
+
+if tendencia_alta then
+    cor_tendencia = cor_alta
+elseif tendencia_baixa then
+    cor_tendencia = cor_baixa
+end
+
+-- =========================================
+-- PLOTAGEM
+-- =========================================
+
+plot(
+    ema_lenta,
+    "TENDENCIA PRINCIPAL",
+    cor_tendencia,
+    3
+)
+
+plot(
+    ema_rapida,
+    "MEDIA RAPIDA",
+    "#FFD700",
+    1
+)
