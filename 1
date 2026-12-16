@@ -1,0 +1,325 @@
+
+instrument {
+    name = "QMS DOUBLE EMA PULLBACK ENTRY PRO 5S",
+    short_name = "QMS ENTRY 5S",
+    icon = "indicators:ATR",
+    overlay = true
+}
+
+-- ==========================================
+-- 1. CONFIGURACOES
+-- ==========================================
+
+input_group {
+    "MEDIAS E TENDENCIA",
+
+    periodo_rapido = input(5, "EMA Rapida", input.integer, 1, 50),
+    periodo_lento = input(13, "EMA Lenta", input.integer, 2, 100)
+}
+
+input_group {
+    "ENTRADA DA RETRACAO",
+
+    tolerancia_ema = input(0.10, "Tolerancia EMA (%)", input.double, 0.02, 1.00, 0.01),
+    rejeicao_minima = input(20, "Rejeicao minima (%)", input.integer, 5, 90),
+    periodo_confirmacao = input(3, "Validade da entrada", input.integer, 1, 10)
+}
+
+input_group {
+    "CORES DAS LETRAS",
+
+    cor_retracao = input { default = "#FFD700", type = input.color },
+    cor_call = input { default = "#00BFFF", type = input.color },
+    cor_put = input { default = "#A020F0", type = input.color },
+    cor_invalida = input { default = "#808080", type = input.color }
+}
+
+-- ==========================================
+-- 2. MEDIAS INTERNAS
+-- ==========================================
+
+ema_rapida = ema(close, periodo_rapido)
+ema_lenta = ema(close, periodo_lento)
+
+tendencia_alta = ema_rapida > ema_lenta
+tendencia_baixa = ema_rapida < ema_lenta
+
+-- ==========================================
+-- 3. ZONA DE RETRACAO
+-- ==========================================
+
+distancia_ema = max(
+    abs(ema_rapida),
+    0.0000001
+)
+
+faixa_pullback =
+    distancia_ema * tolerancia_ema / 100
+
+toque_pullback_alta =
+    low <= ema_rapida + faixa_pullback and
+    low >= ema_lenta - faixa_pullback
+
+toque_pullback_baixa =
+    high >= ema_rapida - faixa_pullback and
+    high <= ema_lenta + faixa_pullback
+
+-- ==========================================
+-- 4. REJEICAO DO PRECO
+-- ==========================================
+
+amplitude = max(
+    high - low,
+    0.0000001
+)
+
+pavio_inferior =
+    min(open, close) - low
+
+pavio_superior =
+    high - max(open, close)
+
+rejeicao_compra =
+    pavio_inferior / amplitude * 100
+
+rejeicao_venda =
+    pavio_superior / amplitude * 100
+
+candle_compra =
+    close > open and
+    close > ema_rapida and
+    rejeicao_compra >= rejeicao_minima
+
+candle_venda =
+    close < open and
+    close < ema_rapida and
+    rejeicao_venda >= rejeicao_minima
+
+-- ==========================================
+-- 5. IDENTIFICACAO DA RETRACAO
+-- ==========================================
+
+setup_call =
+    tendencia_alta and
+    toque_pullback_alta and
+    candle_compra
+
+setup_put =
+    tendencia_baixa and
+    toque_pullback_baixa and
+    candle_venda
+
+-- ==========================================
+-- 6. MEMORIA DA RETRACAO
+-- ==========================================
+
+pendente_call = make_series()
+pendente_put = make_series()
+
+maxima_rejeicao = make_series()
+minima_rejeicao = make_series()
+
+idade_call = make_series()
+idade_put = make_series()
+
+-- ==========================================
+-- 7. CONFIRMACAO DA ENTRADA
+-- ==========================================
+
+sinal_call =
+    pendente_call[1] == 1 and
+    tendencia_alta and
+    close > maxima_rejeicao[1] and
+    close > open and
+    close > ema_rapida
+
+sinal_put =
+    pendente_put[1] == 1 and
+    tendencia_baixa and
+    close < minima_rejeicao[1] and
+    close < open and
+    close < ema_rapida
+
+-- ==========================================
+-- 8. INVALIDACAO
+-- ==========================================
+
+invalida_call =
+    pendente_call[1] == 1 and
+    (
+        close < ema_lenta - faixa_pullback or
+        tendencia_baixa or
+        idade_call[1] >= periodo_confirmacao
+    )
+
+invalida_put =
+    pendente_put[1] == 1 and
+    (
+        close > ema_lenta + faixa_pullback or
+        tendencia_alta or
+        idade_put[1] >= periodo_confirmacao
+    )
+
+-- ==========================================
+-- 9. CONTROLE CALL
+-- ==========================================
+
+if sinal_call then
+
+    pendente_call:set(0)
+    maxima_rejeicao:set(maxima_rejeicao[1])
+    minima_rejeicao:set(minima_rejeicao[1])
+    idade_call:set(0)
+
+elseif invalida_call then
+
+    pendente_call:set(0)
+    maxima_rejeicao:set(maxima_rejeicao[1])
+    minima_rejeicao:set(minima_rejeicao[1])
+    idade_call:set(0)
+
+elseif setup_call and pendente_call[1] ~= 1 then
+
+    pendente_call:set(1)
+    maxima_rejeicao:set(high)
+    minima_rejeicao:set(low)
+    idade_call:set(0)
+
+elseif pendente_call[1] == 1 then
+
+    pendente_call:set(1)
+    maxima_rejeicao:set(maxima_rejeicao[1])
+    minima_rejeicao:set(minima_rejeicao[1])
+    idade_call:set(idade_call[1] + 1)
+
+else
+
+    pendente_call:set(0)
+    maxima_rejeicao:set(maxima_rejeicao[1])
+    minima_rejeicao:set(minima_rejeicao[1])
+    idade_call:set(0)
+
+end
+
+-- ==========================================
+-- 10. CONTROLE PUT
+-- ==========================================
+
+if sinal_put then
+
+    pendente_put:set(0)
+    idade_put:set(0)
+
+elseif invalida_put then
+
+    pendente_put:set(0)
+    idade_put:set(0)
+
+elseif setup_put and pendente_put[1] ~= 1 then
+
+    pendente_put:set(1)
+    idade_put:set(0)
+
+elseif pendente_put[1] == 1 then
+
+    pendente_put:set(1)
+    idade_put:set(idade_put[1] + 1)
+
+else
+
+    pendente_put:set(0)
+    idade_put:set(0)
+
+end
+
+-- ==========================================
+-- 11. LETRA R - RETRACAO
+-- ==========================================
+
+plot_shape(
+    setup_call and pendente_call[1] ~= 1,
+    "RETRACAO CALL",
+    shape_style.circle,
+    shape_size.small,
+    cor_retracao,
+    shape_location.belowbar,
+    0,
+    "R",
+    cor_retracao
+)
+
+plot_shape(
+    setup_put and pendente_put[1] ~= 1,
+    "RETRACAO PUT",
+    shape_style.circle,
+    shape_size.small,
+    cor_retracao,
+    shape_location.abovebar,
+    0,
+    "R",
+    cor_retracao
+)
+
+-- ==========================================
+-- 12. LETRA E - ENTRADA CALL
+-- ==========================================
+
+plot_shape(
+    sinal_call,
+    "ENTRADA CALL",
+    shape_style.circle,
+    shape_size.small,
+    cor_call,
+    shape_location.belowbar,
+    0,
+    "E",
+    cor_call
+)
+
+-- ==========================================
+-- 13. LETRA E - ENTRADA PUT
+-- ==========================================
+
+plot_shape(
+    sinal_put,
+    "ENTRADA PUT",
+    shape_style.circle,
+    shape_size.small,
+    cor_put,
+    shape_location.abovebar,
+    0,
+    "E",
+    cor_put
+)
+
+-- ==========================================
+-- 14. LETRA X - INVALIDACAO CALL
+-- ==========================================
+
+plot_shape(
+    invalida_call and not sinal_call,
+    "INVALIDACAO CALL",
+    shape_style.circle,
+    shape_size.small,
+    cor_invalida,
+    shape_location.abovebar,
+    0,
+    "X",
+    cor_invalida
+)
+
+-- ==========================================
+-- 15. LETRA X - INVALIDACAO PUT
+-- ==========================================
+
+plot_shape(
+    invalida_put and not sinal_put,
+    "INVALIDACAO PUT",
+    shape_style.circle,
+    shape_size.small,
+    cor_invalida,
+    shape_location.belowbar,
+    0,
+    "X",
+    cor_invalida
+)
